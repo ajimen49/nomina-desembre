@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net blob:; worker-src blob: https://cdn.jsdelivr.net; connect-src https://cdn.jsdelivr.net; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Nòmina de desembre</title>
+<style>
+html{scrollbar-gutter: stable;}
+#headline{white-space:pre-line}
+:root{color-scheme:light;--green:#164b3c;--ink:#172e28;--muted:#52645e;--line:#cbd9d1;--paper:#f4f7f3}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+main{width:min(1120px,100% - 32px);margin:clamp(24px,6vw,72px) auto}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(2rem,5vw,3.8rem);line-height:1.04;letter-spacing:-.05em}
+header p,.hint,.status{color:var(--muted);margin-top:.65rem}
+form{margin-top:1.6rem}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.card,details{background:#fff;border:1px solid var(--line);border-radius:1rem;padding:1.25rem}
+.card h2{font-size:1.25rem;margin-bottom:.75rem}
+label,summary{font-weight:650}input,textarea,button{font:inherit}
+input[type=file]{width:100%;margin-top:.5rem}input[type=file]::file-selector-button,button{cursor:pointer;border:0;border-radius:.55rem;padding:.58rem .8rem;background:var(--green);color:white;font-weight:650}
+textarea{display:block;width:100%;margin-top:.4rem;padding:.65rem;border:1px solid #879d92;border-radius:.5rem;resize:vertical;min-height:8rem;background:#fff;color:var(--ink)}
+:focus-visible{outline:3px solid #358669;outline-offset:3px}
+.card details{padding:0;border:none;margin-top:1rem}.card summary{color:var(--green);font-size:.92rem}
+summary{cursor:pointer}.actions{display:grid;justify-items:center;text-align:center;gap:.45rem;margin:1.1rem 0}
+#submit{width:50%;background:#ac2115}
+.actions .hint{margin:0}
+.actions .status:empty{display:none}
+.actions .status{margin:0}.error{color:#9e2822}
+.result{padding:clamp(1.25rem,4vw,2.4rem);background:var(--green);color:#fff;border-radius:1rem;text-align:center;margin-top:1.25rem}
+.result h2{font-size:clamp(1.6rem,4vw,3.1rem);letter-spacing:-.03em;line-height:1.16}.result p{margin-top:.65rem;color:#d9ebe1}
+.detail{margin-top:1rem}.table-wrap{overflow:auto;margin:.5rem 0 1.15rem}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:right;border-bottom:1px solid var(--line);padding:.55rem;white-space:nowrap}th:first-child,th:nth-child(2),td:first-child,td:nth-child(2){text-align:left}
+thead,.total{background:#e8f1eb}.detail h3{margin-top:1rem}.notes{margin:.75rem 0}.notes p+p{margin-top:.5rem}
+@media(max-width:780px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Nòmina de desembre</h1><p>Calcula el líquid estimat amb les dues nòmines i els acumulats del quart trimestre del mateix any.</p></header>
+<form id="form">
+<div class="grid">
+<section class="card"><h2>Octubre</h2><label for="oct">Nòmina en PDF</label><input id="oct" type="file" accept="application/pdf,.pdf"><details><summary>Enganxa el text de la nòmina</summary><label for="oct-text">Text copiat del PDF</label><textarea id="oct-text" spellcheck="false" placeholder="Enganxa’l amb els salts de línia del PDF"></textarea><p class="hint">Si hi enganxes text, es farà servir aquest text.</p></details></section><section class="card"><h2>Novembre</h2><label for="nov">Nòmina en PDF</label><input id="nov" type="file" accept="application/pdf,.pdf"><details><summary>Enganxa el text de la nòmina</summary><label for="nov-text">Text copiat del PDF</label><textarea id="nov-text" spellcheck="false" placeholder="Enganxa’l amb els salts de línia del PDF"></textarea><p class="hint">Si hi enganxes text, es farà servir aquest text.</p></details></section>
+<section class="card"><h2>Acumulats del 4T</h2><label for="acc">Text copiat d’ATRI</label><textarea id="acc" required spellcheck="false" placeholder="SOU    3.598,56&#10;TRIENNIS    783,72"></textarea><p class="hint">Un concepte i un import per línia. També hi pots enganxar la taula amb barres verticals.</p></section>
+</div>
+<div class="actions"><button id="submit">Calcula la nòmina!</button><p class="status" id="status" role="status"></p>
+<p class="hint">Les nòmines es processen al navegador. Cal connexió per carregar el lector de PDF.</p></div>
+</form>
+<section class="result" id="result" aria-live="polite">
+<h2 id="headline">La teva nòmina de desembre</h2><p id="subtitle">Afegeix les dades per veure l’import estimat.</p>
+</section>
+<details class="detail" id="detail" hidden><summary>DETALL DELS CÀLCULS</summary><div id="breakdown"></div></details>
+</main>
+<script type="module">
+
+const concepts = [
+ ['sou','P','001','Sou', /^SOU$/],
+ ['triennis','P','002','Triennis', /^TRIENNIS$/],
+ ['extra','P','—','Paga extraordinària', /^PAGA EXTRA/],
+ ['dest','P','004','Complement de destinació', /^COMP.*DESTINACIO/],
+ ['general','P','005','Complement específic general + SEC', /^COMP.*ESPEC.*(GENERAL|GRAL|SEC)/],
+ ['singular','P','006','Complement específic singular', /^C.*ESPEC.*SINGULAR/],
+ ['estadis','P','008','Complement específic per estadis', /^COMP.*ESTADIS/],
+ ['casa','P','014','Casa habitació', /^CASA HABITACIO/],
+ ['add','P','085','Complement addicional específic', /^COMP.*ADDICIONAL.*ESPEC/],
+ ['pol','P','801','Pòlissa d’accidents', /^POL.*ACCID/],
+ ['irpf','D','001','IRPF', /^IRPF$/],
+ ['irpfS','D','001S','IRPF en espècie', /^IRPF.*ESPECIE/],
+ ['ss','D','003','Seguretat Social', /SEGURETAT SOCIAL/],
+ ['muface','D','080','MUFACE', /^MUFACE/],
+ ['especie','D','—','Valor de la retribució en espècie', /^VALOR.*ESPECIE/]
+];
+const norm = text => text.normalize('NFD').replace(/\p{M}/gu,'').toUpperCase().replace(/\s+/g,' ').trim();
+const amountPattern = /[-−]?(?:\d{1,3}(?:[. \u00a0]\d{3})+|\d+),\d{2}(?![\d%])/g;
+const cents = text => Number(text.replace(/[.,\s]/g,'').replace('−','-'));
+const last = line => Array.from(line.matchAll(amountPattern)).at(-1);
+const eur = n => new Intl.NumberFormat('ca-ES', {style:'currency',currency:'EUR'}).format(n/100);
+function quarterly(text) {
+  const values = new Map();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim().replace(/^\||\|$/g,'').trim();
+    if (!line || /^[\s|:-]+$/.test(line)) continue;
+    const value = last(line);
+    if (!value && /^(CODI\s+)?CONCEPTE\b/.test(norm(line))) continue;
+    if (!value || !/^[\s€]*$/.test(line.slice(value.index+value[0].length))) {
+      throw Error('Revisa aquesta línia dels acumulats: '+line);
+    }
+    const label = norm(line.slice(0,value.index).replace(/[|\t;]+/g,' ').replace(/^\d{3}S?\s+/i,''));
+    const concept = concepts.find(c=>c[4].test(label));
+    if (!concept) throw Error('Concepte dels acumulats pendent de reconèixer: '+label);
+    if (values.has(concept[0])) throw Error('Concepte repetit als acumulats: '+concept[3]);
+    values.set(concept[0],cents(value[0]));
+  }
+  if (!values.size) throw Error('Enganxa els acumulats del 4T.');
+  return values;
+}
+function payroll(text, month) {
+  const date = norm(text).match(/\b(OCTUBRE|NOVEMBRE) DE (\d{4})\b/);
+  if (!date) throw Error('No s’ha pogut identificar el mes i l’any de la nòmina.');
+  if (date[1] !== month) throw Error('En aquest espai cal la nòmina de '+month.toLowerCase()+'. El document indica '+date[1].toLowerCase()+'.');
+  const end = {P:null,D:null};
+  const values = new Map();
+  let section = 'P';
+  let active = false;
+  let social = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = norm(raw);
+    if (/^PERCEPCIONS\b/.test(line)) active = true;
+    if (!active) continue;
+    if (/^DEDUCCIONS\b/.test(line)) { section = 'D'; continue; }
+    const value = last(line);
+    if (/^A\.\s*TOTAL A MERITAR\b/.test(line)) { end.P = value && cents(value[0]); continue; }
+    if (/^B\.\s*TOTAL A DEDUIR\b/.test(line)) { end.D = value && cents(value[0]); break; }
+    const code = line.match(/^(\d{3}S?)\s+/)?.[1];
+    let concept;
+    if (code) {
+      social = section === 'D' && code === '003';
+      concept = concepts.find(c=>c[1]===section && c[2]===code);
+      if (!concept) throw Error('Codi de nòmina pendent de reconèixer: '+code+' ('+month.toLowerCase()+').');
+      if (social && /SEGURETAT SOCIAL$/.test(line)) continue;
+    } else if (social && /^(CONTINGENCIES COMUNES|MEI)\b/.test(line)) {
+      concept = concepts.find(c=>c[0]==='ss');
+    } else if (/^VALOR RETRIB.*ESPECIE/.test(line)) {
+      concept = concepts.find(c=>c[0]==='especie');
+      social = false;
+    } else if (section==='P' && /^PAGA EXTRA/.test(line)) {
+      concept = concepts.find(c=>c[0]==='extra');
+    }
+    if (concept && value) values.set(concept[0],(values.get(concept[0])??0)+cents(value[0]));
+  }
+  for (const key of ['P','D']) {
+    const sum = concepts.filter(c=>c[1]===key).reduce((a,c)=>a+(values.get(c[0])??0),0);
+    if (end[key]===null || end[key]!==sum) throw Error('Els conceptes llegits de '+month.toLowerCase()+' no quadren amb '+(key==='P'?'el total a meritar.':'el total a deduir.'));
+  }
+  return {year:date[2],values};
+}
+function calculate(oct, nov, accumulated) {
+  if (oct.year!==nov.year) throw Error('Les dues nòmines han de ser del mateix any.');
+  const rows = [];
+  for (const [id,section,code,label] of concepts) {
+    const a=oct.values.get(id)??0, b=nov.values.get(id)??0;
+    const q=accumulated.get(id);
+    if (q===undefined && !a && !b && id!=='especie') continue;
+    if (q===undefined && id!=='especie') throw Error('Falta als acumulats: '+label+'.');
+    const dec = q===undefined ? (accumulated.get('pol')??0)-(oct.values.get('pol')??0)-(nov.values.get('pol')??0) : q-a-b;
+    if (id==='especie' && q===undefined && [oct,nov].some(m=>(m.values.get('especie')??0)!==(m.values.get('pol')??0))) {
+      throw Error('Enganxa també l’acumulat «Valor retrib. en espècie».');
+    }
+    if (id==='especie' && !a && !b && !dec && q===undefined) continue;
+    rows.push({id,section,code,label,q,a,b,dec});
+  }
+  const total = section => rows.filter(r=>r.section===section).reduce((sum,r)=>sum+r.dec,0);
+  return {rows,gross:total('P'),deductions:total('D'),net:total('P')-total('D')};
+}
+
+const $ = id => document.getElementById(id);
+let reader;
+async function readPDF(file) {
+  try {
+    const base = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
+    reader ??= import(base+'pdf.min.mjs').catch(error=>{reader=undefined;throw error;});
+    const pdfjs = await reader;
+    pdfjs.GlobalWorkerOptions.workerSrc = base+'pdf.worker.min.mjs';
+    const task = pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useSystemFonts:true,useWorkerFetch:false,disableFontFace:true});
+    try {
+      const doc = await task.promise;
+      const lines = [];
+      for(let pageNumber=1; pageNumber<=doc.numPages; pageNumber++) {
+        const page = await doc.getPage(pageNumber);
+        const content = await page.getTextContent();
+        const items = content.items.filter(i=>i.str?.trim()).sort((a,b)=>b.transform[5]-a.transform[5]);
+        const groups = [];
+        for(const item of items) {
+          const y=item.transform[5];
+          if (!groups.length || Math.abs(groups.at(-1).y-y)>2) groups.push({y,items:[]});
+          groups.at(-1).items.push(item);
+        }
+        lines.push(...groups.map(g=>g.items.sort((a,b)=>a.transform[4]-b.transform[4]).map(item=>item.str).join(' ')));
+      }
+      if (!lines.length) throw Error('PDF sense text');
+      return lines.join('\n');
+    } finally { await task.destroy(); }
+  } catch {
+    throw Error('No s’ha pogut llegir el PDF. Comprova la connexió o prova d’enganxar el text de la nòmina.');
+  }
+}
+async function fromInput(id,month) {
+  const pasted = $(id+'-text').value.trim();
+  if(pasted) return payroll(pasted,month);
+  const file = $(id).files[0];
+  if(!file) throw Error('Afegeix la nòmina de '+month.toLowerCase()+'.');
+  try { return payroll(await readPDF(file),month); }
+  catch(error) { throw Error(month[0]+month.slice(1).toLowerCase()+'. '+error.message); }
+}
+function table(rows, label, total) {
+  const cols=['Codi','Concepte','Acumulat 4T','Octubre','Novembre','Desembre estimat'];
+  const body=rows.map(({code,label,q,a,b,dec})=>'<tr><td>'+code+'</td><td>'+label+'</td><td>'+(q===undefined?'—':eur(q))+'</td><td>'+eur(a)+'</td><td>'+eur(b)+'</td><td>'+eur(dec)+'</td></tr>').join('');
+  return '<div class="table-wrap" tabindex="0" role="region" aria-label="'+label+'"><table><thead><tr>'+cols.map(c=>'<th scope="col">'+c+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody><tfoot><tr class="total"><td></td><th scope="row" colspan="4">'+label+'</th><td><strong>'+eur(total)+'</strong></td></tr></tfoot></table></div>';
+}
+let revision = 0;
+function reset() {
+  $('detail').hidden=true;
+  $('detail').open=false;
+  $('breakdown').replaceChildren();
+  $('headline').textContent='La teva nòmina de desembre';
+  $('subtitle').textContent='Calcula el líquid amb les dades actuals.';
+}
+$('form').addEventListener('input',()=>{
+  revision++;
+  reset();
+  $('status').textContent='';
+});
+$('form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  reset();
+  const current=++revision;
+  const status=$('status');
+  status.classList.remove('error');
+  status.textContent='Llegint les dades…';
+  $('submit').disabled=true;
+  try {
+    const q=quarterly($('acc').value);
+    const [oct,nov]=await Promise.all([fromInput('oct','OCTUBRE'),fromInput('nov','NOVEMBRE')]);
+    if (revision!==current) return;
+    const {rows,gross,deductions,net}=calculate(oct,nov,q);
+    $('headline').textContent='La teva nòmina de desembre\nserà de '+eur(net).replace(/\s*€$/,'')+' euros!';
+    $('subtitle').textContent='Líquid estimat · Desembre de '+oct.year;
+    $('breakdown').innerHTML='<p class="notes">Cada import de desembre és l’acumulat del 4T menys els imports d’octubre i novembre.</p><h3>Percepcions</h3>'+table(rows.filter(r=>r.section==='P'),'A. Total a meritar',gross)+'<h3>Deduccions</h3>'+table(rows.filter(r=>r.section==='D'),'B. Total a deduir',deductions)+'<p><strong>Líquid a percebre (A − B) · '+eur(net)+'</strong></p><div class="notes"><p>Els imports ordinaris i els endarreriments d’un mateix codi se sumen. La Seguretat Social inclou les línies de contingències comunes i MEI.</p>'+(rows.some(r=>r.id==='especie' && r.q===undefined)?'<p>El valor en espècie de desembre s’estima amb la pòlissa d’accidents perquè els imports coincideixen als dos PDF i el text d’ATRI només inclou la pòlissa.</p>':'')+'<p>Fes servir els acumulats del 4T de '+oct.year+'. Si el text copiat no porta l’any, comprova’l a ATRI.</p></div>';
+    $('detail').hidden=false;
+    status.textContent='Els conceptes d’octubre i novembre quadren amb els totals de les nòmines.';
+  } catch(error) {
+    if(revision!==current) return;
+    status.textContent=error.message;
+    status.classList.add('error');
+  } finally { $('submit').disabled=false; }
+});
+</script>
+</body>
+</html>
